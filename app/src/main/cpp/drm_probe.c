@@ -10,7 +10,7 @@
 #include <stdlib.h>
 struct ver {int a,b,c;unsigned long nl;char *n;unsigned long dl;char *d;unsigned long xl;char *x;};
 struct res {uint64_t fb,crtc,conn,enc;uint32_t nf,nc,nn,ne,minw,maxw,minh,maxh;};
-struct connector {uint64_t enc,mode,props,values;uint32_t nm,np,ne,id,type,typeid,connection,mmw,mmh,subpixel,pad;};
+struct connector {uint64_t enc,mode,props,values;uint32_t nm,np,ne,encoder_id,id,type,typeid,connection,mmw,mmh,subpixel,pad;};
 struct objprops {uint64_t props,values;uint32_t count,id,type;};
 struct prop {uint64_t values,enum_blob;uint32_t id,flags;char name[32];uint32_t count_values,count_enum;};
 #define VERSION _IOWR('d',0x00,struct ver)
@@ -49,20 +49,21 @@ static void check(const char *path,int stage){
   free(ids);free(crtcs);free(encoders);free(fbs);close(fd);return;
  }
  add("GETRESOURCES IDs OK connectors=%u crtcs=%u encoders=%u fbs=%u\n",r.nn,r.nc,r.ne,r.nf);
- for(uint32_t i=0;i<r.nn&&i<12;i++){
+ for(uint32_t i=0;i<r.nn&&i<connector_count&&i<12;i++){
   struct connector c={0};c.id=ids[i];
-  if(ioctl(fd,CONNECTOR,&c)){add("connector %u GETCONNECTOR FAIL errno=%d\n",ids[i],errno);continue;}
-  add("connector %u type=%u connection=%u properties=%u\n",ids[i],c.type,c.connection,c.np);
+  if(ioctl(fd,CONNECTOR,&c)){add("connector %u GETCONNECTOR FAIL errno=%d (%s)\n",ids[i],errno,strerror(errno));if(stage<3)continue;} else
+  add("connector %u GETCONNECTOR OK type=%u connection=%u properties=%u\n",ids[i],c.type,c.connection,c.np);
   if(stage<3)continue;
   struct objprops op={0};op.id=ids[i];op.type=DRM_MODE_OBJECT_CONNECTOR;
   if(ioctl(fd,OBJPROPS,&op)){add(" OBJ_GETPROPERTIES FAIL errno=%d\n",errno);continue;}
   if(op.count>128){add(" too many properties\n");continue;}
+  uint32_t property_count=op.count;
   uint32_t *pids=calloc(op.count?op.count:1,sizeof(uint32_t));
   uint64_t *vals=calloc(op.count?op.count:1,sizeof(uint64_t));
   if(!pids||!vals){free(pids);free(vals);continue;}
   op.props=(uintptr_t)pids;op.values=(uintptr_t)vals;
   if(ioctl(fd,OBJPROPS,&op)){add(" property values FAIL errno=%d\n",errno);}
-  else for(uint32_t j=0;j<op.count&&j<60;j++){
+  else for(uint32_t j=0;j<op.count&&j<property_count&&j<60;j++){
    struct prop p={0};p.id=pids[j];
    if(ioctl(fd,PROPERTY,&p)==0)add("  %s = %llu (flags=%u)\n",p.name,(unsigned long long)vals[j],p.flags);
    else add("  property %u read FAIL errno=%d\n",pids[j],errno);
