@@ -6,9 +6,11 @@ android {
   applicationId 'com.lightlab.s22'
   minSdk 26
   targetSdk 28
-  versionCode 5
-  versionName '5.0'
+  versionCode 9
+  versionName '9.0'
   externalNativeBuild { cmake { arguments '-DANDROID_STL=none' } }
  }
  externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
 }
+
+dependencies { implementation 'dev.rikka.shizuku:api:13.1.5'; implementation 'dev.rikka.shizuku:provider:13.1.5' }
