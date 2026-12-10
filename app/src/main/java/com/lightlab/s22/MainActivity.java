@@ -22,11 +22,12 @@ public class MainActivity extends Activity {
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
   root.setPadding(14,14,14,14);root.setBackgroundColor(0xff17171b);
   header=new TextView(this);header.setTextColor(Color.WHITE);header.setTextSize(20);
-  header.setText("LightLab v8 • Panel readback");root.addView(header);
+  header.setText("LightLab v9 • Shell diagnostics");root.addView(header);
   TextView info=new TextView(this);info.setTextColor(Color.LTGRAY);
   info.setText("Green ticks mean DRM access works, NOT that OLED pixels detect light. All queries are read-only. No ambient light, camera or touch sensing.");
   root.addView(info);
   Button all=new Button(this);all.setText("RUN ALL SAFE TESTS");root.addView(all);
+  Button shell=new Button(this);shell.setText("SHIZUKU SHELL TEST");root.addView(shell);shell.setOnClickListener(v->shellTest());
   next=new Button(this);root.addView(next);
   Button toggle=new Button(this);toggle.setText("WHITE / BLACK TEST PATTERN");root.addView(toggle);
   test=new TextView(this);test.setGravity(Gravity.CENTER);test.setText("WHITE");test.setTextColor(Color.BLACK);test.setBackgroundColor(Color.WHITE);
@@ -69,5 +70,30 @@ public class MainActivity extends Activity {
    byte[] b=new byte[2048];int n=in.read(b);return n<0?"":new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).trim();
   }
  }
- void updateNext(){next.setEnabled(stage<4);next.setText(stage<4?"NEXT TEST: "+names[stage]:"ALL STAGES COMPLETED");}
+ void shellTest(){
+  try{
+   if(!rikka.shizuku.Shizuku.pingBinder()){report.setText("Shizuku is not running. Start it via wireless debugging, then retry.");return;}
+   if(rikka.shizuku.Shizuku.checkSelfPermission()!=android.content.pm.PackageManager.PERMISSION_GRANTED){rikka.shizuku.Shizuku.requestPermission(91);report.setText("Grant Shizuku permission, then press SHIZUKU SHELL TEST again.");return;}
+   report.setText("Running fixed read-only shell diagnostics...");
+   new Thread(()->{
+    StringBuilder result=new StringBuilder();
+    try{
+     String cmd="id; for d in /sys/class/lcd /sys/class/backlight; do ls -l \"$d\"; done; ";
+     for(String root:roots)for(String attr:attrs){
+      String p=root+attr;
+      cmd+="ls -ld "+p+" 2>&1; ";
+      if(attr.equals("lcd_type")||attr.equals("window_type")||attr.equals("brightness")||attr.equals("actual_brightness")||attr.equals("copr"))cmd+="if [ -r "+p+" ]; then cat "+p+"; fi; ";
+     }
+     java.lang.reflect.Method method=rikka.shizuku.Shizuku.class.getDeclaredMethod("newProcess",String[].class,String[].class,String.class);
+     method.setAccessible(true);
+     Process process=(Process)method.invoke(null,new String[]{"sh","-c",cmd},null,null);
+     try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream()))){String line;while((line=reader.readLine())!=null&&result.length()<40000)result.append(line).append('\n');}
+     process.waitFor();
+    }catch(Exception e){result.append("Shell test failed: ").append(e.toString());}
+    result.append("\nNo OLED photocurrent or discharge timing measured.");
+    runOnUiThread(()->report.setText(result.toString()));
+   }).start();
+  }catch(Exception e){report.setText("Shizuku unavailable: "+e);}
+ }
+ void updateNext(){next.setEnabled(stage<5);next.setText(stage<4?"NEXT TEST: "+names[stage]:"ALL STAGES COMPLETED");}
 }
