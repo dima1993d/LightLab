@@ -16,13 +16,13 @@ public class MainActivity extends Activity {
  TextView report,header,test;
  Button next;
  int stage=0; boolean white=true;
- final String[] names={"Open DRM devices","Read display resources","Enumerate connectors","Read connector properties"};
+ final String[] names={"Open DRM devices","Read display resources","Enumerate connectors","Read connector properties","Panel sysfs access"};
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
   root.setPadding(14,14,14,14);root.setBackgroundColor(0xff17171b);
   header=new TextView(this);header.setTextColor(Color.WHITE);header.setTextSize(20);
-  header.setText("LightLab v5 • AMOLED feasibility");root.addView(header);
+  header.setText("LightLab v8 • Panel readback");root.addView(header);
   TextView info=new TextView(this);info.setTextColor(Color.LTGRAY);
   info.setText("Green ticks mean DRM access works, NOT that OLED pixels detect light. All queries are read-only. No ambient light, camera or touch sensing.");
   root.addView(info);
@@ -34,16 +34,40 @@ public class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);report=new TextView(this);report.setTextColor(Color.WHITE);report.setTextSize(13);scroll.addView(report);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,3));
   all.setOnClickListener(v->{stage=0;StringBuilder s=new StringBuilder();
-   for(int i=0;i<4;i++){String result=nativeStage(i);s.append(label(i,result)).append(result).append("\n");}
-   stage=4;report.setText(s.toString());updateNext();});
-  next.setOnClickListener(v->{if(stage<4){String result=nativeStage(stage);report.append(label(stage,result)+result+"\n");stage++;updateNext();}});
+   for(int i=0;i<5;i++){String result=runStage(i);s.append(label(i,result)).append(result).append("\n");}
+   stage=5;report.setText(s.toString());updateNext();});
+  next.setOnClickListener(v->{if(stage<5){String result=runStage(stage);report.append(label(stage,result)+result+"\n");stage++;updateNext();}});
   toggle.setOnClickListener(v->{white=!white;test.setBackgroundColor(white?Color.WHITE:Color.BLACK);test.setTextColor(white?Color.BLACK:Color.WHITE);test.setText(white?"WHITE":"BLACK");});
   report.setText("MODEL: "+Build.MODEL+"\nANDROID: "+Build.VERSION.RELEASE+"\n\nRun tests to identify accessible driver interfaces.\n");
   updateNext();setContentView(root);
  }
  String label(int i,String result){
-  boolean ok=i==0?result.contains("DRM_VERSION OK"):i==1?result.contains("GETRESOURCES OK"):i==2?result.contains("connector ")&&!result.contains("GETCONNECTOR FAIL"):result.contains("  ")&&result.contains("(flags=");
+  boolean ok=i==4?result.contains("READ OK"):i==0?result.contains("DRM_VERSION OK"):i==1?result.contains("GETRESOURCES OK"):i==2?result.contains("connector ")&&!result.contains("GETCONNECTOR FAIL"):result.contains("  ")&&result.contains("(flags=");
   return (ok?"✓ PASS: ":"? NOT CONFIRMED: ")+names[i]+"\n";
+ }
+ String runStage(int i){return i==4?panelScan():nativeStage(i);}
+ final String[] roots={"/sys/class/lcd/panel/","/sys/class/lcd/panel0/","/sys/class/lcd/panel1/","/sys/class/backlight/panel/","/sys/class/backlight/panel0-backlight/"};
+ final String[] attrs={"lcd_type","window_type","manufacture_code","cell_id","brightness","actual_brightness","copr","read_copr","copr_roi","read_mtp","mcd","mafpc","gamma_flash","brt_avg","temperature"};
+ final java.util.LinkedHashMap<String,String> baseline=new java.util.LinkedHashMap<>();
+ String panelScan(){
+  StringBuilder s=new StringBuilder("Panel interface discovery (no writes; potentially stateful factory diagnostics not executed)\n");
+  for(String root:roots)for(String attr:attrs){
+   String p=root+attr;
+   try{
+    android.system.StructStat st=android.system.Os.stat(p);
+    s.append(p).append(" EXISTS\n");
+    if(attr.equals("read_mtp")||attr.equals("mcd")||attr.equals("mafpc")||attr.equals("gamma_flash")||attr.equals("brt_avg")||attr.equals("copr_roi")||attr.equals("read_copr"))continue;
+    String value=readValue(p);
+    s.append(" READ OK ").append(value).append("\n");
+   }catch(Exception e){if(e instanceof android.system.ErrnoException){int n=((android.system.ErrnoException)e).errno;if(n==android.system.OsConstants.ENOENT)continue;}s.append(p).append(" : ").append(e.getMessage()).append("\n");}
+  }
+  s.append("No pixel voltage or discharge timing endpoint verified.\n");
+  return s.toString();
+ }
+ String readValue(String p)throws Exception{
+  try(java.io.FileInputStream in=new java.io.FileInputStream(p)){
+   byte[] b=new byte[2048];int n=in.read(b);return n<0?"":new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).trim();
+  }
  }
  void updateNext(){next.setEnabled(stage<4);next.setText(stage<4?"NEXT TEST: "+names[stage]:"ALL STAGES COMPLETED");}
 }
